@@ -37,6 +37,11 @@ public final class AudioService extends Service {
     }
 
     static volatile State state = new State("", "", 0, false);
+
+    static void draftDiscarded() {
+        if (state.operation.isEmpty()) state = new State("", "Registrazione eliminata", 0, false);
+    }
+
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean stopRequested;
     private MediaProjection projection;

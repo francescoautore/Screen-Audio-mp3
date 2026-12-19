@@ -2,6 +2,8 @@ package it.frenk.audiointerno;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
+import java.io.IOException;
 import android.app.StatusBarManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
@@ -107,6 +109,7 @@ public class MainActivity extends Activity {
         share.leftMargin = dp(8);
         actions.addView(shareButton, share);
         add(saved, actions, 12);
+        add(saved, button("Elimina", false, this::confirmDeleteLast), 8);
         add(page, saved, 17);
         render();
     }
@@ -195,6 +198,38 @@ public class MainActivity extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle("Pulsanti rapidi")
                 .setMessage("Apri del tutto il menu a tendina, tocca Modifica o il simbolo + e trascina Audio MP3 tra i pulsanti visibili.")
                 .setPositiveButton("OK", null).show();
+    }
+
+    private void confirmDeleteLast() {
+        SharedPreferences prefs = getSharedPreferences(AudioService.PREFS, MODE_PRIVATE);
+        String uri = prefs.getString(AudioService.LAST_URI, "");
+        String name = prefs.getString(AudioService.LAST_NAME, "");
+        if (uri.isEmpty()) return;
+        new AlertDialog.Builder(this).setTitle("Eliminare l’MP3?")
+                .setMessage("«" + name + "» verrà eliminato dal telefono.")
+                .setNegativeButton("Annulla", null)
+                .setPositiveButton("Elimina", (dialog, button) -> deleteLast(uri)).show();
+    }
+
+    private void deleteLast(String uri) {
+        android.content.Context app = getApplicationContext();
+        new Thread(() -> {
+            String result;
+            try {
+                DraftStore.deleteLastSaved(app, uri);
+                result = "MP3 eliminato";
+            } catch (IOException e) {
+                result = e.getMessage();
+            } catch (RuntimeException e) {
+                result = "Impossibile eliminare il file.";
+            }
+            String message = result;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+                render();
+            });
+        }, "delete-mp3").start();
     }
 
     private void openLast(boolean share) {

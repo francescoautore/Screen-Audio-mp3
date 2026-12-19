@@ -4,12 +4,16 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.text.InputType;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -24,6 +28,8 @@ public final class SaveActivity extends Activity {
     private AlertDialog dialog;
     private TextView message;
     private EditText name;
+    private Button preview;
+    private MediaPlayer player;
     private boolean ready;
     private boolean editingPrepared;
     private CompletableFuture<String> observed;
@@ -74,17 +80,25 @@ public final class SaveActivity extends Activity {
         name.setHint("Nome del file");
         name.setVisibility(View.GONE);
         form.addView(name);
+        preview = new Button(this);
+        preview.setText("Ascolta");
+        preview.setAllCaps(false);
+        preview.setVisibility(View.GONE);
+        preview.setOnClickListener(v -> togglePreview());
+        form.addView(preview);
         if (previous != null && previous.getBoolean("prepared")) {
             editingPrepared = true;
             name.setText(previous.getString("name", ""));
         }
         dialog = new AlertDialog.Builder(this).setTitle("Salva MP3")
                 .setView(form).setNegativeButton("Dopo", (d, b) -> finish())
-                .setPositiveButton("Salva", null).setOnCancelListener(d -> finish()).create();
+                .setNeutralButton("Elimina", null).setPositiveButton("Salva", null)
+                .setOnCancelListener(d -> finish()).create();
         dialog.show();
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                 | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> save());
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> confirmDiscard());
     }
 
     private void refresh() {
@@ -98,7 +112,10 @@ public final class SaveActivity extends Activity {
         ready = available && !active;
         name.setEnabled(ready);
         name.setVisibility(ready ? View.VISIBLE : View.GONE);
+        preview.setVisibility(ready ? View.VISIBLE : View.GONE);
+        preview.setEnabled(ready);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(ready);
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(ready);
         if (ready) {
             message.setText("Dai un nome alla registrazione. Il file verrà salvato in Download.");
             if (!editingPrepared) {
@@ -114,6 +131,66 @@ public final class SaveActivity extends Activity {
         }
     }
 
+    private void togglePreview() {
+        if (player != null) {
+            releasePreview();
+            return;
+        }
+        if (!ready || saving != null) return;
+        try (ParcelFileDescriptor file = DraftStore.openForPlayback(this)) {
+            player = new MediaPlayer();
+            player.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
+            player.setDataSource(file.getFileDescriptor());
+            player.setOnPreparedListener(audio -> {
+                if (player == audio) audio.start();
+            });
+            player.setOnCompletionListener(audio -> releasePreview());
+            player.setOnErrorListener((audio, what, extra) -> {
+                previewFailure();
+                return true;
+            });
+            preview.setText("Ferma ascolto");
+            player.prepareAsync();
+        } catch (IOException | RuntimeException e) {
+            previewFailure();
+        }
+    }
+
+    private void previewFailure() {
+        releasePreview();
+        Toast.makeText(this, "Impossibile riprodurre la registrazione.", Toast.LENGTH_SHORT).show();
+    }
+
+    private void releasePreview() {
+        if (player == null) return;
+        player.release();
+        player = null;
+        preview.setText("Ascolta");
+    }
+
+    private void confirmDiscard() {
+        if (!ready || saving != null) return;
+        releasePreview();
+        new AlertDialog.Builder(this).setTitle("Eliminare la registrazione?")
+                .setMessage("La registrazione verrà cancellata.")
+                .setNegativeButton("Annulla", null)
+                .setPositiveButton("Elimina", (confirmation, button) -> discard()).show();
+    }
+
+    private void discard() {
+        if (saving != null) return;
+        try {
+            DraftStore.discard(this);
+            AudioService.draftDiscarded();
+            OverlayControls.refresh();
+            Toast.makeText(this, "Registrazione eliminata", Toast.LENGTH_SHORT).show();
+            finish();
+        } catch (IOException e) {
+            Toast.makeText(this, e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void save() {
         if (!ready || saving != null) return;
         String requested = name.getText().toString();
@@ -122,6 +199,7 @@ public final class SaveActivity extends Activity {
             name.setError(e.getMessage());
             return;
         }
+        releasePreview();
         Context app = getApplicationContext();
         CompletableFuture<String> result = new CompletableFuture<>();
         saving = result;
@@ -135,6 +213,8 @@ public final class SaveActivity extends Activity {
 
     private void showSaving() {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+        preview.setEnabled(false);
         name.setEnabled(false);
         message.setText("Salvataggio in Download…");
     }
@@ -164,6 +244,7 @@ public final class SaveActivity extends Activity {
 
     @Override protected void onPause() {
         ui.removeCallbacks(ticker);
+        releasePreview();
         super.onPause();
     }
 

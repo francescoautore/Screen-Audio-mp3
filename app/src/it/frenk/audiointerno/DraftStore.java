@@ -5,6 +5,8 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
+import android.content.SharedPreferences;
+import android.os.ParcelFileDescriptor;
 import android.net.Uri;
 import android.os.Environment;
 import android.provider.MediaStore;
@@ -24,6 +26,32 @@ final class DraftStore {
 
     static boolean exists(Context context) {
         return draft(context).isFile();
+    }
+
+    static ParcelFileDescriptor openForPlayback(Context context) throws IOException {
+        return ParcelFileDescriptor.open(draft(context), ParcelFileDescriptor.MODE_READ_ONLY);
+    }
+
+    static synchronized void discard(Context context) throws IOException {
+        File file = draft(context);
+        if (!file.delete() && file.exists()) throw new IOException("Impossibile eliminare la registrazione.");
+        context.getSystemService(NotificationManager.class).cancel(AudioService.DRAFT_NOTICE);
+    }
+
+    static synchronized void deleteLastSaved(Context context, String expectedUri) throws IOException {
+        SharedPreferences prefs = context.getSharedPreferences(AudioService.PREFS, Context.MODE_PRIVATE);
+        if (expectedUri.isEmpty() || !expectedUri.equals(prefs.getString(AudioService.LAST_URI, ""))) {
+            throw new IOException("L’ultima registrazione è cambiata. Selezionala di nuovo.");
+        }
+        ContentResolver resolver = context.getContentResolver();
+        Uri file = Uri.parse(expectedUri);
+        if (resolver.delete(file, null, null) == 0) {
+            // The file may already have been deleted through the phone's file manager.
+            try (Cursor cursor = resolver.query(file, new String[]{MediaStore.MediaColumns._ID}, null, null, null)) {
+                if (cursor == null || cursor.moveToFirst()) throw new IOException("Impossibile eliminare il file.");
+            }
+        }
+        prefs.edit().remove(AudioService.LAST_URI).remove(AudioService.LAST_NAME).apply();
     }
 
     static String suggestedName(Context context) {

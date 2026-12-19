@@ -7,7 +7,7 @@ Registra in diretta l’audio riprodotto dal telefono. Richiede Android 10 o suc
 1. Apri l’app e tocca **Aggiungi ai pulsanti rapidi**. Se preferisci, aggiungi **Audio MP3** modificando direttamente il pannello rapido.
 2. Tocca **Audio MP3** dal menu a tendina. La prima volta, autorizza l’app a comparire sopra le altre app. Il menu flottante ha tre pulsanti: **Registra**, **Stop** e **Chiudi**.
 3. Tocca **Registra** quando sei pronto e conferma la richiesta di Android. Il video resta nell’app in cui lo stai riproducendo. **Chiudi** nasconde i comandi lasciando proseguire una registrazione attiva.
-4. Tocca **Stop**, inserisci un nome e premi **Salva**. L’MP3 stereo si trova nella cartella **Download** e si può aprire o condividere dall’app. Se tocchi **Dopo**, puoi riprendere il salvataggio dall’app, dalla notifica o dal menu flottante.
+4. Tocca **Stop**, inserisci un nome e premi **Salva**. L’MP3 stereo si trova nella cartella **Download** e si può aprire o condividere dall’app. Premi **Ascolta** per riascoltare l’audio o **Elimina** per scartarlo prima di salvare. Se tocchi **Dopo**, puoi riprendere il salvataggio dall’app, dalla notifica o dal menu flottante. Puoi anche eliminare l’ultimo MP3 salvato dalla schermata principale.
 
 Android richiede il consenso a ogni nuova registrazione. Alcune app bloccano la cattura dell’audio.
 
