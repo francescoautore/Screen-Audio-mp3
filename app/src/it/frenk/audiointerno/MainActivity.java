@@ -59,8 +59,7 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle previous) {
         super.onCreate(previous);
         requesting = previous != null && previous.getBoolean("requesting");
-        buildUi();
-        if (previous == null && launchedFromTile()) ui.post(this::requestRecording);
+        if (!launchedFromTile()) buildUi();
     }
 
     private void buildUi() {
@@ -88,13 +87,13 @@ public class MainActivity extends Activity {
         add(controls, timer, 3);
         recordButton = button("Registra", true, () -> {
             if (AudioService.state.operation.isEmpty()) requestRecording();
-            else startService(new Intent(this, AudioService.class).setAction(AudioService.STOP));
+            else startActivity(SaveActivity.intent(this, true));
         });
         add(controls, recordButton, 12);
         add(page, controls, 24);
 
         add(page, button("Aggiungi ai pulsanti rapidi", false, this::addTile), 12);
-        add(page, label("Gli MP3 si trovano in Musica › Screen Audio MP3.", 14, MUTED), 15);
+        add(page, label("Le nuove registrazioni si salvano nella cartella Download.", 14, MUTED), 15);
 
         saved = card();
         add(saved, label("Ultima registrazione", 16, LIGHT), 0);
@@ -112,7 +111,12 @@ public class MainActivity extends Activity {
         render();
     }
 
-    private void requestRecording() {
+    protected final void requestRecording() {
+        if (DraftStore.exists(this)) {
+            startActivity(SaveActivity.intent(this, false));
+            if (launchedFromTile()) finish();
+            return;
+        }
         if (requesting || SystemClock.elapsedRealtime() < launchUntil || !AudioService.state.operation.isEmpty()) return;
         requesting = true;
         localStatus = "";
@@ -207,11 +211,12 @@ public class MainActivity extends Activity {
         try {
             startActivity(share ? Intent.createChooser(intent, "Condividi MP3") : intent);
         } catch (ActivityNotFoundException | SecurityException e) {
-            Toast.makeText(this, "Apri il file dalla cartella Musica.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Apri il file dall’app Archivio.", Toast.LENGTH_SHORT).show();
         }
     }
 
     private void render() {
+        if (launchedFromTile()) return;
         AudioService.State current = AudioService.state;
         boolean active = !current.operation.isEmpty();
         if (active) launchUntil = 0;
@@ -222,13 +227,16 @@ public class MainActivity extends Activity {
         long seconds = current.started == 0 ? 0 : (SystemClock.elapsedRealtime() - current.started) / 1000;
         timer.setText(String.format(Locale.ROOT, "%02d:%02d", seconds / 60, seconds % 60));
         recordButton.setEnabled(!waiting && !current.stopping);
-        recordButton.setText(active ? "Ferma e salva" : "Registra");
+        recordButton.setText(active ? "Stop" : DraftStore.exists(this) ? "Salva registrazione" : "Registra");
         String name = getSharedPreferences(AudioService.PREFS, MODE_PRIVATE).getString(AudioService.LAST_NAME, "");
         saved.setVisibility(name.isEmpty() ? LinearLayout.GONE : LinearLayout.VISIBLE);
         fileName.setText(name);
     }
 
-    @Override protected void onResume() { super.onResume(); ui.post(ticker); }
+    @Override protected void onResume() {
+        super.onResume();
+        if (!launchedFromTile()) ui.post(ticker);
+    }
     @Override protected void onPause() { ui.removeCallbacks(ticker); super.onPause(); }
 
     @Override protected void onSaveInstanceState(Bundle state) {

@@ -16,12 +16,6 @@ public final class CaptureTile extends TileService {
     @Override public void onStartListening() { update(); }
 
     @Override public void onClick() {
-        AudioService.State state = AudioService.state;
-        if (state.stopping) return;
-        if (!state.operation.isEmpty()) {
-            startService(new Intent(this, AudioService.class).setAction(AudioService.STOP));
-            return;
-        }
         if (isLocked()) unlockAndRun(this::launch);
         else launch();
     }
@@ -41,8 +35,8 @@ public final class CaptureTile extends TileService {
         AudioService.State state = AudioService.state;
         boolean active = !state.operation.isEmpty();
         tile.setLabel("Audio MP3");
-        tile.setSubtitle(state.stopping ? "Salvataggio…" : active ? "Ferma e salva" : "Registra");
-        tile.setState(state.stopping ? Tile.STATE_UNAVAILABLE : active ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
+        tile.setSubtitle(state.stopping ? "Preparazione MP3" : active ? "In registrazione" : "Apri comandi");
+        tile.setState(active ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
         tile.updateTile();
     }
 }

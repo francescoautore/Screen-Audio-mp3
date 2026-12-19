@@ -4,11 +4,12 @@ Registra in diretta l’audio riprodotto dal telefono. Richiede Android 10 o suc
 
 [Scarica Screen-Audio-MP3.apk](https://raw.githubusercontent.com/francescoautore/Screen-Audio-mp3/main/Screen-Audio-MP3.apk)
 
-1. Apri l’app e tocca **Registra**. Consenti l’accesso audio e conferma la richiesta di Android per avviare la cattura. L’app usa soltanto il flusso audio interno.
-2. Riproduci il video e, quando hai finito, tocca **Ferma e salva** dalla notifica o dall’app.
-3. Il file MP3 stereo si trova in **Musica › Screen Audio MP3**. Puoi aprirlo e condividerlo anche dall’app.
+1. Apri l’app e tocca **Aggiungi ai pulsanti rapidi**. Se preferisci, aggiungi **Audio MP3** modificando direttamente il pannello rapido.
+2. Tocca **Audio MP3** dal menu a tendina. La prima volta, autorizza l’app a comparire sopra le altre app. Il menu flottante ha tre pulsanti: **Registra**, **Stop** e **Chiudi**.
+3. Tocca **Registra** quando sei pronto e conferma la richiesta di Android. Il video resta nell’app in cui lo stai riproducendo. **Chiudi** nasconde i comandi lasciando proseguire una registrazione attiva.
+4. Tocca **Stop**, inserisci un nome e premi **Salva**. L’MP3 stereo si trova nella cartella **Download** e si può aprire o condividere dall’app. Se tocchi **Dopo**, puoi riprendere il salvataggio dall’app, dalla notifica o dal menu flottante.
 
-Per avviare o fermare la registrazione dal menu a tendina, tocca **Aggiungi ai pulsanti rapidi** nell’app e conferma. Puoi anche trovare **Audio MP3** tra i pulsanti disponibili quando modifichi il pannello rapido. Android richiede il consenso a ogni nuova registrazione. Alcune app bloccano la cattura dell’audio.
+Android richiede il consenso a ogni nuova registrazione. Alcune app bloccano la cattura dell’audio.
 
 ## Compilazione
 

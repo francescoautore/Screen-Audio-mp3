@@ -5,25 +5,22 @@ import android.content.*;
 import android.content.pm.ServiceInfo;
 import android.media.*;
 import android.media.projection.*;
-import android.net.Uri;
 import android.os.*;
-import android.provider.MediaStore;
 import android.util.Log;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
+import java.io.File;
+import java.io.FileOutputStream;
 
 public final class AudioService extends Service {
     static final String RECORD = "record";
     static final String STOP = "stop";
-    static final String FOLDER = "Music/Screen Audio MP3/";
     static final String PREFS = "audio_files";
     static final String LAST_URI = "last_uri";
     static final String LAST_NAME = "last_name";
-    private static final String CHANNEL = "audio_work";
+    static final String CHANNEL = "audio_work";
+    static final int DRAFT_NOTICE = 19;
     private static final int NOTICE = 18;
 
     static final class State {
@@ -69,8 +66,13 @@ public final class AudioService extends Service {
         stopRequested = false;
         state = new State(RECORD, "Avvio della registrazione…", 0, false);
         CaptureTile.refresh(this);
+        OverlayControls.refresh();
         try {
             startForeground(NOTICE, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+            if (DraftStore.exists(this)) {
+                complete("Dai un nome alla registrazione da salvare.");
+                return START_NOT_STICKY;
+            }
             Intent permission = Build.VERSION.SDK_INT >= 33
                     ? intent.getParcelableExtra("permission", Intent.class) : intent.getParcelableExtra("permission");
             if (permission == null) throw new IOException("Autorizzazione Android mancante.");
@@ -94,13 +96,13 @@ public final class AudioService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent cancel = PendingIntent.getService(this, 1,
-                new Intent(this, AudioService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent save = PendingIntent.getActivity(this, 1,
+                SaveActivity.intent(this, true), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_status).setContentTitle("Screen Audio MP3")
                 .setContentText("Registrazione dell’audio del telefono")
                 .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
-                .addAction(new Notification.Action.Builder(null, "Ferma e salva", cancel).build());
+                .addAction(new Notification.Action.Builder(null, "Stop", save).build());
         if (Build.VERSION.SDK_INT >= 31) {
             builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         }
@@ -110,43 +112,27 @@ public final class AudioService extends Service {
     private void requestStop() {
         stopRequested = true;
         State current = state;
-        state = new State(current.operation, "Salvataggio dell’MP3…", current.started, true);
+        if (current.operation.isEmpty()) return;
+        state = new State(current.operation, "Preparazione dell’MP3…", current.started, true);
+        OverlayControls.refresh();
         CaptureTile.refresh(this);
     }
 
     private void runJob(MediaProjection token) {
-        String name = "Registrazione-" + new SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.ROOT).format(new Date()) + ".mp3";
-        ContentResolver resolver = getContentResolver();
-        Uri file = null;
+        File working = new File(getFilesDir(), "recording.part");
         String result;
-        boolean published = false;
         try {
-            ContentValues values = new ContentValues();
-            values.put(MediaStore.Audio.Media.DISPLAY_NAME, name);
-            values.put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg");
-            values.put(MediaStore.Audio.Media.RELATIVE_PATH, FOLDER);
-            values.put(MediaStore.Audio.Media.IS_PENDING, 1);
-            file = resolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values);
-            if (file == null) throw new IOException("Impossibile creare il file MP3.");
-            try (OutputStream output = resolver.openOutputStream(file, "w")) {
-                if (output == null) throw new IOException("Impossibile scrivere il file MP3.");
+            try (FileOutputStream output = new FileOutputStream(working)) {
                 record(token, output);
+                output.getFD().sync();
             }
-            values.clear();
-            values.put(MediaStore.Audio.Media.IS_PENDING, 0);
-            if (resolver.update(file, values, null, null) != 1) throw new IOException("Impossibile salvare il file MP3.");
-            published = true;
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(LAST_URI, file.toString())
-                    .putString(LAST_NAME, name).apply();
-            result = "MP3 salvato";
+            DraftStore.finishRecording(this, working);
+            result = "Registrazione pronta da salvare";
         } catch (IOException | RuntimeException e) {
             Log.w("AudioInterno", "Audio job ended", e);
             result = e instanceof IOException ? e.getMessage() : "Registrazione non riuscita. Riprova.";
         } finally {
-            if (!published && file != null) {
-                try { resolver.delete(file, null, null); }
-                catch (RuntimeException e) { Log.w("AudioInterno", "Pending file cleanup failed", e); }
-            }
+            if (working.exists() && !working.delete()) Log.w("AudioInterno", "Temporary MP3 cleanup failed");
         }
         String message = result;
         main.post(() -> complete(message));
@@ -188,7 +174,10 @@ public final class AudioService extends Service {
                 throw new IOException("Android non ha avviato la registrazione.");
             }
             main.post(() -> {
-                if (!stopRequested) state = new State(RECORD, "Registrazione in corso", SystemClock.elapsedRealtime(), false);
+                if (!stopRequested) {
+                    state = new State(RECORD, "Registrazione in corso", SystemClock.elapsedRealtime(), false);
+                    OverlayControls.refresh();
+                }
             });
             ByteBuffer pcm = ByteBuffer.allocateDirect(8192);
             while (!stopRequested) {
@@ -221,6 +210,18 @@ public final class AudioService extends Service {
         state = new State("", message, 0, false);
         CaptureTile.refresh(this);
         stopForeground(STOP_FOREGROUND_REMOVE);
+        OverlayControls.refresh();
+        if (DraftStore.exists(this) && (Build.VERSION.SDK_INT < 33 ||
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                        == android.content.pm.PackageManager.PERMISSION_GRANTED)) {
+            PendingIntent save = PendingIntent.getActivity(this, 2, SaveActivity.intent(this, false),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            getSystemService(NotificationManager.class).notify(DRAFT_NOTICE,
+                    new Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_status)
+                            .setContentTitle("Registrazione pronta da salvare")
+                            .setContentText("Tocca per dare un nome all’MP3 e salvarlo in Download")
+                            .setContentIntent(save).setAutoCancel(true).build());
+        }
         stopSelf();
     }
 
